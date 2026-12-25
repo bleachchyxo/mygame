@@ -10,6 +10,8 @@
 #include <unistd.h>
 #endif
 
+#define BIT_LIFE 64
+
 typedef enum { COL_DEFAULT, COL_CYAN, COL_BLUE, COL_PURPLE, COL_PINK, COL_GRAY, COL_WHITE } ColorId;
 
 static const char *COLOR_CODES[] = {
@@ -72,10 +74,21 @@ static int camera_origin(int player, int view, int map) {
     return origin < 0 ? 0 : origin;
 }
 
-static ColorId tile_color(const World *w, int x, int y) {
-    if (w->hex_wall[y][x]) return COL_BLUE;
-    if (w->tiles[y][x] == ' ') return COL_DEFAULT;
-    return (x * 7 + y * 3) % 5 < 2 ? COL_WHITE : COL_GRAY;
+static uint32_t mix(uint32_t value) {
+    value = (value ^ (value >> 16)) * 0x45d9f3bu;
+    value = (value ^ (value >> 16)) * 0x45d9f3bu;
+    return value ^ (value >> 16);
+}
+
+static char void_glyph(int x, int y, uint32_t tick, ColorId *color) {
+    uint32_t seed = mix((uint32_t)(y * MAP_W + x));
+    uint32_t time = tick + seed % BIT_LIFE;
+    uint32_t roll = mix(seed + time / BIT_LIFE);
+    uint32_t age = time % BIT_LIFE;
+
+    if (roll % 8 || age >= BIT_LIFE / 2) return ' ';
+    *color = age < BIT_LIFE / 4 ? COL_WHITE : COL_GRAY;
+    return roll & 8 ? '1' : '0';
 }
 
 void render_init(void) {
@@ -115,8 +128,12 @@ void render_world(const World *w) {
                 glyph = sprite[sy][sx];
                 color = COL_CYAN;
             } else if (x < MAP_W && y < MAP_H) {
-                glyph = w->tiles[y][x];
-                color = tile_color(w, x, y);
+                if (w->hex_wall[y][x]) {
+                    glyph = w->tiles[y][x];
+                    color = COL_BLUE;
+                } else if (!w->walkable[y][x]) {
+                    glyph = void_glyph(x, y, w->tick, &color);
+                }
             }
 
             if (color != active) printf("%s", COLOR_CODES[active = color]);

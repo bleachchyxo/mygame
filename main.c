@@ -87,7 +87,7 @@ int main(void) {
         Player before = world.player;
         world_tick(&world);
 
-        if (dirty || before.anim != world.player.anim ||
+        if (dirty || world.tick % 4 == 0 || before.anim != world.player.anim ||
             before.anim_step != world.player.anim_step ||
             before.is_walking != world.player.is_walking) {
             render_world(&world);

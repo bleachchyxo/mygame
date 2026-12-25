@@ -57,33 +57,10 @@ static void generate_hexes(World *w, uint32_t seed) {
     }
 }
 
-static void scatter_bits(World *w, uint32_t seed) {
-    for (int y = 0; y < MAP_H; y++) {
-        for (int x = 0; x < MAP_W; x++) {
-            uint32_t roll = lcg_next(&seed) >> 16;
-            if (roll % 14 || w->walkable[y][x] || w->hex_wall[y][x]) continue;
-            w->tiles[y][x] = roll & 16 ? '1' : '0';
-        }
-    }
-}
-
-static int is_walkable(const World *w, int32_t x, int32_t y) {
-    return w->walkable[y][x] && w->walkable[y + 1][x];
-}
-
-static int try_step(World *w, int32_t dx, int32_t dy) {
-    Player *p = &w->player;
-    if (!is_walkable(w, p->x + dx, p->y + dy)) return 0;
-    p->x += dx;
-    p->y += dy;
-    return 1;
-}
-
 void world_init(World *w) {
     memset(w, 0, sizeof(*w));
     for (int y = 0; y < MAP_H; y++) memset(w->tiles[y], ' ', MAP_W);
     generate_hexes(w, 0x5A17C3D1u);
-    scatter_bits(w, 0xB17B17u);
 
     w->player.hp = w->player.max_hp = 100;
     w->player.level = 1;
@@ -103,10 +80,12 @@ void world_move_player(World *w, int32_t dx, int32_t dy) {
     else if (dy > 0) p->facing = FACE_FRONT;
 
     int was_walking = p->is_walking;
+    int feet_x = p->x + dx;
+    int feet_y = p->y + dy + 1;
 
-    if (try_step(w, dx, dy) ||
-        try_step(w, dx ? dx : 1, dy ? dy : 1) ||
-        try_step(w, dx ? dx : -1, dy ? dy : -1)) {
+    if (w->walkable[feet_y][feet_x]) {
+        p->x += dx;
+        p->y += dy;
         sound_play_random(SFX_STEP, &p->walk_rng);
     }
 
