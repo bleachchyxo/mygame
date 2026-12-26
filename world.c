@@ -2,9 +2,7 @@
 #include "sound.h"
 #include <string.h>
 
-#define HEX_COLS 18
-#define HEX_ROWS 11
-#define HEX_COUNT 80
+#define WALK_LENGTH 45
 
 static uint32_t lcg_next(uint32_t *state) {
     *state = (*state * 1664525u + 1013904223u);
@@ -12,8 +10,8 @@ static uint32_t lcg_next(uint32_t *state) {
 }
 
 static void add_wall(World *w, int x, int y, char glyph) {
-    w->walkable[y][x] |= w->hex_wall[y][x];
-    w->hex_wall[y][x] = 1;
+    w->walkable[y][x] |= w->hex_wall[y][x] > 0;
+    w->hex_wall[y][x]++;
     w->tiles[y][x] = glyph;
 }
 
@@ -38,11 +36,15 @@ static void stamp_hex(World *w, int cx, int cy) {
 
 static void generate_hexes(World *w, uint32_t seed) {
     uint8_t used[HEX_COLS][HEX_ROWS] = {0};
-    int col = HEX_COLS / 2, row = HEX_ROWS / 2;
-    w->player.x = 4 + col * 7;
-    w->player.y = 2 + row * 4 + (col & 1) * 2;
+    int col = 0, row = 0;
+    w->player.x = 4 + HEX_COLS / 2 * 7;
+    w->player.y = 2 + HEX_ROWS / 2 * 4 + (HEX_COLS / 2 & 1) * 2;
 
-    for (int placed = 0; placed < HEX_COUNT;) {
+    for (int placed = 0, step = 0; placed < HEX_COUNT; step++) {
+        if (step % WALK_LENGTH == 0) {
+            col = HEX_COLS / 2;
+            row = HEX_ROWS / 2;
+        }
         if (!used[col][row]) {
             used[col][row] = 1;
             stamp_hex(w, 4 + col * 7, 2 + row * 4 + (col & 1) * 2);
@@ -59,7 +61,6 @@ static void generate_hexes(World *w, uint32_t seed) {
 
 void world_init(World *w) {
     memset(w, 0, sizeof(*w));
-    for (int y = 0; y < MAP_H; y++) memset(w->tiles[y], ' ', MAP_W);
     generate_hexes(w, 0x5A17C3D1u);
 
     w->player.hp = w->player.max_hp = 100;
@@ -80,10 +81,8 @@ void world_move_player(World *w, int32_t dx, int32_t dy) {
     else if (dy > 0) p->facing = FACE_FRONT;
 
     int was_walking = p->is_walking;
-    int feet_x = p->x + dx;
-    int feet_y = p->y + dy + 1;
 
-    if (w->walkable[feet_y][feet_x]) {
+    if (w->walkable[p->y + dy + 1][p->x + dx]) {
         p->x += dx;
         p->y += dy;
         sound_play_random(SFX_STEP, &p->walk_rng);
@@ -104,8 +103,7 @@ void world_move_player(World *w, int32_t dx, int32_t dy) {
 
     if (p->anim == ANIM_WAIT) {
         p->anim = ANIM_IDLE;
-        p->anim_step = 0;
-        p->anim_hold = 0;
+        p->anim_step = p->anim_hold = 0;
     }
 }
 

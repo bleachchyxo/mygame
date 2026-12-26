@@ -12,10 +12,11 @@
 
 #define BIT_LIFE 64
 
-typedef enum { COL_DEFAULT, COL_CYAN, COL_BLUE, COL_PURPLE, COL_PINK, COL_GRAY, COL_WHITE } ColorId;
+typedef enum { COL_DEFAULT, COL_CYAN, COL_BLUE, COL_LIGHT_BLUE, COL_PURPLE, COL_PINK, COL_GRAY, COL_WHITE } ColorId;
 
 static const char *COLOR_CODES[] = {
-    "\x1b[0m", "\x1b[36m", "\x1b[38;5;19m", "\x1b[35m", "\x1b[95m", "\x1b[38;5;238m", "\x1b[38;5;250m"
+    "\x1b[0m", "\x1b[36m", "\x1b[38;5;19m", "\x1b[38;5;39m",
+    "\x1b[35m", "\x1b[95m", "\x1b[38;5;238m", "\x1b[38;5;250m"
 };
 
 static const char *WAIT_FRAMES[3][3] = {
@@ -69,8 +70,9 @@ static void query_term_size(int *cols, int *rows) {
 }
 
 static int camera_origin(int player, int view, int map) {
+    if (view >= map) return (map - view) / 2;
     int origin = player - view / 2;
-    if (origin > map - view) origin = map - view;
+    if (origin > map - view) return map - view;
     return origin < 0 ? 0 : origin;
 }
 
@@ -89,6 +91,17 @@ static char void_glyph(int x, int y, uint32_t tick, ColorId *color) {
     if (roll % 8 || age >= BIT_LIFE / 2) return ' ';
     *color = age < BIT_LIFE / 4 ? COL_WHITE : COL_GRAY;
     return roll & 8 ? '1' : '0';
+}
+
+static char map_glyph(const World *w, int x, int y, ColorId *color) {
+    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) {
+        if (w->hex_wall[y][x]) {
+            *color = w->hex_wall[y][x] > 1 ? COL_BLUE : COL_LIGHT_BLUE;
+            return w->tiles[y][x];
+        }
+        if (w->walkable[y][x]) return ' ';
+    }
+    return void_glyph(x, y, w->tick, color);
 }
 
 void render_init(void) {
@@ -118,7 +131,7 @@ void render_world(const World *w) {
         for (int c = 0; c < view_cols; c++) {
             int x = cam_x + c, y = cam_y + r;
             int sx = x - p->x + 2, sy = y - p->y + 1;
-            char glyph = ' ';
+            char glyph;
             ColorId color = COL_DEFAULT;
 
             if (r == 0 && c < 19) {
@@ -127,13 +140,8 @@ void render_world(const World *w) {
             } else if (sx >= 0 && sx < 5 && sy >= 0 && sy < 3 && sprite[sy][sx] != ' ') {
                 glyph = sprite[sy][sx];
                 color = COL_CYAN;
-            } else if (x < MAP_W && y < MAP_H) {
-                if (w->hex_wall[y][x]) {
-                    glyph = w->tiles[y][x];
-                    color = COL_BLUE;
-                } else if (!w->walkable[y][x]) {
-                    glyph = void_glyph(x, y, w->tick, &color);
-                }
+            } else {
+                glyph = map_glyph(w, x, y, &color);
             }
 
             if (color != active) printf("%s", COLOR_CODES[active = color]);
