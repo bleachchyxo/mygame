@@ -20,19 +20,21 @@
 #define MAP_H 221
 #define HEX_COLS 46
 #define HEX_ROWS 52
-#define SPAWN_X (14 + 24 * 7)
-#define SPAWN_Y (7 + 41 * 4)
+#define SPAWN_COL 24
+#define SPAWN_ROW 41
+#define SPAWN_X (14 + SPAWN_COL * 7)
+#define SPAWN_Y (7 + SPAWN_ROW * 4)
 #define TICK_MS 65
 #define FRAME_TICKS 3
 #define WALK_TICKS 6
 #define IDLE_TICKS 80
 #define WAIT_TICKS 21
 #define GLOW_TICKS 12
-#define BIT_LIFE 64
 #define HEALTH_BAR 16
+#define BIT_LIFE 64
 
 enum { PURPLE = 5, CYAN = 6, PINK = 13, DARK_BLUE = 19, LIGHT_BLUE = 39,
-       YELLOW = 220, LIGHT_YELLOW = 229, GRAY = 238, WHITE = 250 };
+       YELLOW = 220, LIGHT_YELLOW = 229 };
 enum { STAND, WAVE, REST, WALK_RIGHT, WALK_LEFT = 5, WALK_FRONT = 7 };
 
 typedef struct { char glyph; uint8_t color; } Cell;
@@ -45,16 +47,12 @@ static const char *SPRITES[] = {
     "  o   /|)  ' \\ ", "  o   (|\\  / ' "
 };
 static const int HALF_WIDTH[5] = {2, 3, 4, 4, 3};
-static const uint64_t LAYOUT[HEX_ROWS] = {
-    0x003F007E002E, 0x007FFFFFFFFF, 0x007FFFFFFFFF, 0x007E557F557F, 0x003D0047001C, 0x007C0000001C,
-    0x0FFFE9F0001C, 0x3FFFFFF0001C, 0x3FBFFFFFF81C, 0x1FFFFFFFF81C, 0x07FCF3FFF81C, 0x0FFFFFFFF81C,
-    0x0EFFFFDF501C, 0x0FFFFF84001E, 0x1FFFDFC0001F, 0x1FFBFFC6F03F, 0x0FFFFFC7FFBF, 0x1FFFFFC7FFFE,
-    0x1FFFD703F57E, 0x0001C001F014, 0x00000001E200, 0x0000003FCFFC, 0x00E380FFFFF8, 0x3AF3C1FFFFFC,
-    0x3E7FE1FEF3FC, 0x1EFFE07FFBFC, 0x3FFDEAFFFFDC, 0x3FFFFFE7FFCE, 0x3BFFFFF7FFFE, 0x3FFFE0FFFDFC,
-    0x3EEFE07FFEF8, 0x3EFFE07EFFF8, 0x1CFFC07FFFF8, 0x0057001FFFFC, 0x0007000555DC, 0x0000000001C0,
-    0x0000008003C0, 0x028E2BEA03C0, 0x01FFFFFF07C0, 0x39FFFFFF07C0, 0x3EF7FFFC01C0, 0x3FFFFFFC01C0,
-    0x3DFFFFFE01C0, 0x3FFFFFFF01C0, 0x3FFEFFFF01C0, 0x3FFFFFFC01C0, 0x3FFF77C003E0, 0x03FE010003F8,
-    0x01FEAAAAA7F8, 0x00EFFFFFFFF8, 0x00FFFFFFFFF0, 0x00FC00000470
+static const uint8_t PULSE[] = {236, 242, 248, 250, 248, 246, 244, 242, 240, 238, 236, 234};
+static const struct { int col, row, width, height; } ZONES[] = {
+    { 1,  0,  5, 4}, {16,  0,  7, 4}, {32,  0,  7,  4}, { 4,  1, 30,  3}, { 2,  2,  3, 14},
+    {34,  2,  3, 6}, {22,  6, 22, 13}, {11,  8, 13,  4}, { 0, 14,  7,  5}, { 5, 16,  9,  3},
+    {12, 15,  7, 5}, {14, 18,  3,  5}, { 2, 21, 22, 13}, {22, 26,  9,  3}, {29, 22, 17, 11},
+    { 6, 32,  3, 16}, {16, 37, 28,  9}, {33, 45,  7,  7}, { 3, 46,  9,  6}, { 9, 48, 26,  3}
 };
 
 static Tile map[MAP_H][MAP_W];
@@ -138,6 +136,37 @@ static void play_sound(const char *path) {
 }
 #endif
 
+static uint32_t mix(uint32_t value) {
+    value = (value ^ (value >> 16)) * 0x45d9f3bu;
+    value = (value ^ (value >> 16)) * 0x45d9f3bu;
+    return value ^ (value >> 16);
+}
+
+static int coast_inset(int edge, int along) { return mix(edge * 97 + along / 3) % 3 == 0; }
+
+static int is_zone(int col, int row) {
+    for (int i = 0; i < (int)(sizeof ZONES / sizeof *ZONES); i++) {
+        int is_rough = ZONES[i].width >= 5 && ZONES[i].height >= 5;
+        int inset_x = is_rough && coast_inset(i, row);
+        int inset_y = is_rough && coast_inset(i + 32, col);
+        int x = col - ZONES[i].col - inset_x, y = row - ZONES[i].row - inset_y;
+        if (x >= 0 && x < ZONES[i].width - 2 * inset_x && y >= 0 && y < ZONES[i].height - 2 * inset_y) return 1;
+    }
+    return 0;
+}
+
+static int is_hole(int col, int row) {
+    uint32_t seed = mix(col / 6 + row / 6 * 64 + 5000);
+    int x = col % 6 - 2, y = row % 6 - 2;
+    int in_shape = (y == 0 && (x == 0 || (x == 1 && seed & 2))) || (y == 1 && x == 0 && seed & 4);
+    int near_spawn = abs(col - SPAWN_COL) < 7 && abs(row - SPAWN_ROW) < 7;
+
+    if (seed & 1 || !in_shape || near_spawn) return 0;
+    for (int i = 0; i < 36; i++)
+        if (!is_zone(col - 2 + i % 6, row - 2 + i / 6)) return 0;
+    return 1;
+}
+
 static void stamp_tile(int x, int y, char wall, int is_floor) {
     Tile *tile = &map[y][x];
     tile->walkable |= is_floor || tile->owners;
@@ -161,7 +190,7 @@ static void stamp_hex(int center_x, int center_y) {
 static void build_map(void) {
     for (int i = 0; i < HEX_COLS * HEX_ROWS; i++) {
         int col = i % HEX_COLS, row = i / HEX_COLS;
-        if (LAYOUT[row] >> col & 1) stamp_hex(14 + col * 7, 7 + row * 4 + (col & 1) * 2);
+        if (is_zone(col, row) && !is_hole(col, row)) stamp_hex(14 + col * 7, 7 + row * 4 + (col & 1) * 2);
     }
 }
 
@@ -206,20 +235,22 @@ static const char *player_sprite(void) {
     return SPRITES[step % 6 == 0 ? STAND : step % 2 ? WAVE : REST];
 }
 
-static uint32_t mix(uint32_t value) {
-    value = (value ^ (value >> 16)) * 0x45d9f3bu;
-    value = (value ^ (value >> 16)) * 0x45d9f3bu;
-    return value ^ (value >> 16);
+static Cell ambient_cell(uint32_t seed) {
+    uint32_t time = tick + seed % BIT_LIFE;
+    uint32_t roll = mix(seed + time / BIT_LIFE);
+
+    if (roll % 24 || time % BIT_LIFE >= BIT_LIFE / 2) return (Cell){ ' ', 0 };
+    return (Cell){ roll & 32 ? '1' : '0', time % BIT_LIFE < BIT_LIFE / 4 ? 245 : 238 };
 }
 
 static Cell void_cell(int column, int row) {
+    uint32_t beat = tick / FRAME_TICKS;
+    uint32_t step = beat % sizeof PULSE, wave = beat / sizeof PULSE;
     uint32_t seed = mix((uint32_t)(row * 1024 + column));
-    uint32_t time = tick + seed % BIT_LIFE;
-    uint32_t roll = mix(seed + time / BIT_LIFE);
-    uint32_t age = time % BIT_LIFE;
+    uint32_t roll = mix(seed + wave);
 
-    if (roll % 8 || age >= BIT_LIFE / 2) return (Cell){ ' ', 0 };
-    return (Cell){ roll & 8 ? '1' : '0', age < BIT_LIFE / 4 ? WHITE : GRAY };
+    if (roll % 16) return ambient_cell(seed);
+    return (Cell){ roll & 16 ? '1' : '0', PULSE[step] };
 }
 
 static Cell health_cell(int column) {
